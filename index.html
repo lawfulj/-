@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>照片黑边裁剪工具</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f5f7fa; color: #333; min-height: 100vh; }
+
+.header { background: linear-gradient(135deg, #1a73e8, #0d47a1); color: #fff; padding: 32px 24px; text-align: center; }
+.header h1 { font-size: 28px; font-weight: 700; margin-bottom: 6px; }
+.header p { font-size: 14px; opacity: .85; }
+
+.container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+
+.upload-zone { border: 2px dashed #c0c4cc; border-radius: 12px; padding: 48px 24px; text-align: center; cursor: pointer; transition: all .2s; background: #fff; }
+.upload-zone:hover, .upload-zone.drag-over { border-color: #1a73e8; background: #eaf3ff; }
+.upload-zone .icon { font-size: 48px; color: #909399; margin-bottom: 12px; }
+.upload-zone .text { font-size: 16px; color: #606266; }
+.upload-zone .hint { font-size: 13px; color: #909399; margin-top: 8px; }
+
+.controls { display: flex; align-items: center; gap: 16px; margin: 20px 0; flex-wrap: wrap; }
+.controls label { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.controls input[type=range] { flex: 1; min-width: 120px; }
+.controls .tolerance-value { font-size: 14px; font-weight: 700; color: #1a73e8; min-width: 28px; text-align: center; }
+
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 10px 24px; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer; transition: all .2s; }
+.btn-primary { background: #1a73e8; color: #fff; }
+.btn-primary:hover { background: #1557b0; }
+.btn-primary:disabled { background: #a8c7fa; cursor: not-allowed; }
+.btn-success { background: #34a853; color: #fff; }
+.btn-success:hover { background: #2d9249; }
+.btn-success:disabled { background: #a8e6b5; cursor: not-allowed; }
+
+.preview-section { display: none; margin-top: 24px; }
+.preview-section.visible { display: block; }
+
+.compare-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+.compare-item { background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.compare-item .label { padding: 8px 14px; font-size: 13px; font-weight: 600; background: #f0f2f5; display: flex; justify-content: space-between; align-items: center; }
+.compare-item .label .dim { font-weight: 400; color: #909399; font-size: 12px; }
+.compare-item img { width: 100%; display: block; max-height: 420px; object-fit: contain; background: #f8f8f8; }
+
+.summary-box { background: #e8f5e9; border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; font-size: 14px; color: #2e7d32; display: none; }
+
+.gallery-section { margin-top: 16px; }
+.gallery-section h3 { font-size: 15px; margin-bottom: 10px; color: #606266; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; }
+.gallery-item { border-radius: 6px; overflow: hidden; cursor: pointer; border: 2px solid transparent; transition: all .15s; position: relative; }
+.gallery-item:hover { border-color: #1a73e8; }
+.gallery-item.active { border-color: #1a73e8; }
+.gallery-item img { width: 100%; height: 80px; object-fit: cover; display: block; }
+.gallery-item .badge { position: absolute; top: 3px; right: 3px; background: rgba(0,0,0,.6); color: #fff; font-size: 10px; padding: 1px 5px; border-radius: 4px; }
+
+.file-list { margin-top: 12px; }
+.file-tag { display: inline-flex; align-items: center; gap: 4px; background: #ecf5ff; color: #1a73e8; font-size: 12px; padding: 4px 10px; border-radius: 14px; margin: 3px; }
+
+.progress-bar { height: 4px; background: #e0e0e0; border-radius: 2px; margin: 12px 0; overflow: hidden; display: none; }
+.progress-bar .fill { height: 100%; background: #1a73e8; width: 0; transition: width .3s; }
+.progress-bar.active { display: block; }
+
+@media (max-width: 640px) {
+  .compare-row { grid-template-columns: 1fr; }
+  .header h1 { font-size: 22px; }
+  .container { padding: 12px; }
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>📷 照片黑边裁剪工具</h1>
+  <p>批量检测并裁剪图片四周的黑边，所有处理在浏览器本地完成，图片不上传服务器</p>
+</div>
+
+<div class="container">
+  <div class="upload-zone" id="uploadZone">
+    <div class="icon">📁</div>
+    <div class="text">拖拽图片到这里，或点击选择文件</div>
+    <div class="hint">支持 JPG / PNG / WebP / BMP / TIFF，可多选</div>
+  </div>
+  <input type="file" id="fileInput" multiple accept="image/*" style="display:none">
+
+  <div class="file-list" id="fileList"></div>
+
+  <div class="controls">
+    <label for="tolerance">黑边容差:</label>
+    <input type="range" id="tolerance" min="0" max="50" value="15">
+    <span class="tolerance-value" id="toleranceValue">15</span>
+
+    <button class="btn btn-primary" id="cropBtn" disabled>
+      <span>✂</span> 开始裁剪
+    </button>
+    <button class="btn btn-success" id="downloadBtn" disabled>
+      <span>⬇</span> 下载全部 (.zip)
+    </button>
+  </div>
+
+  <div class="progress-bar" id="progressBar">
+    <div class="fill" id="progressFill"></div>
+  </div>
+
+  <div class="summary-box" id="summaryBox"></div>
+
+  <div class="preview-section" id="previewSection">
+    <div class="compare-row">
+      <div class="compare-item">
+        <div class="label">
+          <span>原图</span>
+          <span class="dim" id="origDim"></span>
+        </div>
+        <img id="origPreview" src="" alt="Original">
+      </div>
+      <div class="compare-item">
+        <div class="label">
+          <span>裁剪后</span>
+          <span class="dim" id="cropDim"></span>
+        </div>
+        <img id="cropPreview" src="" alt="Cropped">
+      </div>
+    </div>
+
+    <div class="gallery-section">
+      <h3 id="galleryTitle">所有结果（点击查看对比）</h3>
+      <div class="gallery" id="gallery"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const uploadZone = document.getElementById('uploadZone');
+const fileInput = document.getElementById('fileInput');
+const fileList = document.getElementById('fileList');
+const tolerance = document.getElementById('tolerance');
+const toleranceValue = document.getElementById('toleranceValue');
+const cropBtn = document.getElementById('cropBtn');
+const downloadBtn = document.getElementById('downloadBtn');
+const progressBar = document.getElementById('progressBar');
+const progressFill = document.getElementById('progressFill');
+const summaryBox = document.getElementById('summaryBox');
+const previewSection = document.getElementById('previewSection');
+const origPreview = document.getElementById('origPreview');
+const cropPreview = document.getElementById('cropPreview');
+const origDim = document.getElementById('origDim');
+const cropDim = document.getElementById('cropDim');
+const gallery = document.getElementById('gallery');
+const galleryTitle = document.getElementById('galleryTitle');
+
+let files = [];
+let results = [];
+
+uploadZone.addEventListener('click', () => fileInput.click());
+
+uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag-over'); });
+uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('drag-over'));
+uploadZone.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadZone.classList.remove('drag-over');
+  handleFiles(Array.from(e.dataTransfer.files));
+});
+
+fileInput.addEventListener('change', () => handleFiles(Array.from(fileInput.files)));
+
+tolerance.addEventListener('input', () => {
+  toleranceValue.textContent = tolerance.value;
+});
+
+function handleFiles(newFiles) {
+  const exts = ['.jpg', '.jpeg', '.png', '.bmp', '.webp', '.tiff', '.tif'];
+  const images = newFiles.filter(f => exts.some(e => f.name.toLowerCase().endsWith(e)));
+  if (images.length === 0) {
+    showSummary('请选择图片文件（JPG/PNG/WebP/BMP/TIFF）', 'error');
+    return;
+  }
+  files = files.concat(images);
+  renderFileList();
+  cropBtn.disabled = files.length === 0;
+  previewSection.classList.remove('visible');
+  results = [];
+  downloadBtn.disabled = true;
+}
+
+function renderFileList() {
+  fileList.innerHTML = files.map(f => `<span class="file-tag">📄 ${f.name}</span>`).join('');
+}
+
+function showSummary(msg, type = 'success') {
+  summaryBox.textContent = msg;
+  summaryBox.style.display = 'block';
+  summaryBox.style.background = type === 'error' ? '#ffebee' : '#e8f5e9';
+  summaryBox.style.color = type === 'error' ? '#c62828' : '#2e7d32';
+}
+
+cropBtn.addEventListener('click', async () => {
+  if (files.length === 0) return;
+
+  cropBtn.disabled = true;
+  progressBar.classList.add('active');
+  results = [];
+
+  const tol = parseInt(tolerance.value);
+
+  for (let i = 0; i < files.length; i++) {
+    progressFill.style.width = `${((i) / files.length) * 100}%`;
+
+    try {
+      const img = await loadImage(files[i]);
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+      const bounds = detectBorder(imageData, tol);
+      if (bounds) {
+        const { top, bottom, left, right } = bounds;
+        const w = right - left + 1;
+        const h = bottom - top + 1;
+
+        if (w >= 50 && h >= 50) {
+          const croppedCanvas = document.createElement('canvas');
+          croppedCanvas.width = w;
+          croppedCanvas.height = h;
+          const croppedCtx = croppedCanvas.getContext('2d');
+          croppedCtx.drawImage(canvas, left, top, w, h, 0, 0, w, h);
+
+          const changed = w !== canvas.width || h !== canvas.height;
+          results.push({ orig: files[i], cropped: croppedCanvas, changed });
+        }
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  progressFill.style.width = '100%';
+
+  setTimeout(() => {
+    progressBar.classList.remove('active');
+    progressFill.style.width = '0';
+  }, 600);
+
+  const cropped = results.filter(r => r.changed).length;
+  const unchanged = results.filter(r => !r.changed).length;
+  const skipped = files.length - results.length;
+
+  showSummary(
+    `处理完成！共 ${files.length} 张：${cropped} 张已裁剪，${unchanged} 张无黑边，${skipped} 张跳过`
+  );
+
+  cropBtn.disabled = false;
+  downloadBtn.disabled = results.length === 0;
+
+  renderGallery();
+});
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { resolve(img); URL.revokeObjectURL(url); };
+    img.onerror = reject;
+    img.src = url;
+  });
+}
+
+function detectBorder(imageData, tolerance) {
+  const { data, width, height } = imageData;
+  const rows = new Uint8Array(height);
+  const cols = new Uint8Array(width);
+
+  for (let y = 0; y < height; y++) {
+    let hasContent = false;
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      const max = Math.max(data[i], data[i + 1], data[i + 2]);
+      if (max > tolerance) {
+        hasContent = true;
+        cols[x] = 1;
+      }
+    }
+    rows[y] = hasContent ? 1 : 0;
+  }
+
+  let top = -1, bottom = -1, left = -1, right = -1;
+
+  for (let y = 0; y < height; y++) {
+    if (rows[y]) { if (top === -1) top = y; bottom = y; }
+  }
+  for (let x = 0; x < width; x++) {
+    if (cols[x]) { if (left === -1) left = x; right = x; }
+  }
+
+  if (top === -1) return null;
+  return { top, bottom, left, right };
+}
+
+function renderGallery() {
+  previewSection.classList.add('visible');
+  gallery.innerHTML = '';
+  let firstActive = false;
+
+  results.forEach((r, idx) => {
+    const item = document.createElement('div');
+    item.className = 'gallery-item' + (idx === 0 ? ' active' : '');
+
+    const cropUrl = r.cropped.toDataURL('image/jpeg', 0.85);
+    const origUrl = URL.createObjectURL(r.orig);
+
+    const img = document.createElement('img');
+    img.src = cropUrl;
+    img.alt = r.orig.name;
+    item.appendChild(img);
+
+    if (!r.changed) {
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = '无变化';
+      item.appendChild(badge);
+    }
+
+    item.addEventListener('click', () => {
+      document.querySelectorAll('.gallery-item').forEach(el => el.classList.remove('active'));
+      item.classList.add('active');
+
+      origPreview.src = origUrl;
+      cropPreview.src = cropUrl;
+
+      const imgEl = new Image();
+      imgEl.onload = () => {
+        origDim.textContent = `${imgEl.naturalWidth} × ${imgEl.naturalHeight}`;
+      };
+      imgEl.src = origUrl;
+
+      cropDim.textContent = `${r.cropped.width} × ${r.cropped.height}`;
+    });
+
+    gallery.appendChild(item);
+
+    if (!firstActive) {
+      origPreview.src = origUrl;
+      cropPreview.src = cropUrl;
+
+      const imgEl = new Image();
+      imgEl.onload = () => {
+        origDim.textContent = `${imgEl.naturalWidth} × ${imgEl.naturalHeight}`;
+      };
+      imgEl.src = origUrl;
+      cropDim.textContent = `${r.cropped.width} × ${r.cropped.height}`;
+      firstActive = true;
+    }
+  });
+
+  galleryTitle.textContent = `所有结果（共 ${results.length} 张，点击查看对比）`;
+}
+
+downloadBtn.addEventListener('click', async () => {
+  if (results.length === 0) return;
+
+  if (typeof JSZip === 'undefined') {
+    showSummary('正在加载 JSZip 库，请稍后重试...', 'error');
+    return;
+  }
+
+  const zip = new JSZip();
+  results.forEach((r, idx) => {
+    const base64 = r.cropped.toDataURL('image/png').split(',')[1];
+    zip.file(`${idx + 1}_${r.orig.name.replace(/\.[^.]+$/, '')}.png`, base64, { base64: true });
+  });
+
+  const content = await zip.generateAsync({ type: 'blob' });
+  const url = URL.createObjectURL(content);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'cropped_images.zip';
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+function loadJSZip() {
+  return new Promise((resolve, reject) => {
+    if (typeof JSZip !== 'undefined') { resolve(); return; }
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+    s.onload = resolve;
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+
+loadJSZip().catch(() => {
+  downloadBtn.title = 'JSZip 加载失败，请检查网络连接';
+});
+</script>
+</body>
+</html>
