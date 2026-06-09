@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>照片黑边裁剪工具</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+    <h1>照片黑边裁剪工具</h1>
+    <p>批量检测并裁剪照片黑边 · 拖拽滑块对比前后效果</p>
+</header>
+<div class="container">
+    <div class="upload-zone" id="dropZone">
+        <div class="icon">☁️</div>
+        <p>拖拽照片到此处，或点击选择文件</p>
+        <p class="sub">支持 JPG / PNG / WebP，可多选</p>
+        <input type="file" id="fileInput" multiple accept="image/*">
+    </div>
+
+    <div class="controls">
+        <button class="btn btn-primary" id="btnUpload" disabled>上传照片</button>
+        <button class="btn btn-success" id="btnDownloadZip" style="display:none">下载全部 ZIP</button>
+        <button class="btn btn-success" id="btnDownloadSelected" style="display:none">下载选中</button>
+        <span id="selectAllWrap" style="display:none">
+            <input type="checkbox" id="checkAll" checked>
+            <label for="checkAll">全选</label>
+        </span>
+    </div>
+
+    <div class="loading" id="loading">
+        <div class="spinner"></div>
+        <p>正在处理中...</p>
+    </div>
+
+    <div class="message" id="message">上传照片后，将自动检测并裁剪黑边</div>
+
+    <div class="gallery" id="gallery"></div>
+</div>
+<script src="/script.js"></script>
+</body>
+</html>
